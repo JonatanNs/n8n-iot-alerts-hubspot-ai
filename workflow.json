@@ -1,0 +1,1464 @@
+{
+  "name": "AgroTech – Sensor alerts to HubSpot tickets",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Intake & normalisation\nRéception du webhook, normalisation des champs (`in_*` → `out_*`), contrôle de l'email capteur.",
+        "height": 618,
+        "width": 982,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -972,
+        58
+      ],
+      "id": "71531e18-27f0-4370-a1ec-2b34b17ed297",
+      "name": "Note – 1. Intake & normalisation"
+    },
+    {
+      "parameters": {
+        "content": "## 2. HubSpot enrichment\nRecherche du capteur dans HubSpot, construction du contexte `out_farm_*`, recherche d'un ticket ouvert identique.",
+        "height": 730,
+        "width": 816,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        10,
+        -486
+      ],
+      "id": "9b87fce1-1d8f-4e0b-ae31-f89f7c481a6f",
+      "name": "Note – 2. HubSpot enrichment"
+    },
+    {
+      "parameters": {
+        "content": "## 3. AI qualification\nCatégorie, niveau L1-L3 et projet de réponse. Sortie validée en code, mode dégradé si l'IA échoue, L3 forcé si gel.",
+        "height": 554,
+        "width": 584,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        826,
+        -790
+      ],
+      "id": "04aca0ee-c7a2-4b5c-9ed9-33936ede9855",
+      "name": "Note – 3. AI qualification"
+    },
+    {
+      "parameters": {
+        "content": "## 4. Ticket upsert\nTicket existant → mise à jour + `duplicate_count` +1. Sinon → création avec `device_email` et compteur à 1.",
+        "height": 618,
+        "width": 912,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1410,
+        -822
+      ],
+      "id": "749331a2-a48e-40ca-915c-1d03cad03088",
+      "name": "Note – 4. Ticket upsert"
+    },
+    {
+      "parameters": {
+        "content": "## 5. Error handling\nErreur HubSpot → alerte `#alerts` + 502. Slack en panne → 500.",
+        "height": 650,
+        "width": 792,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2322,
+        -358
+      ],
+      "id": "8dc75601-c1d0-4151-945c-9a8b61de5453",
+      "name": "Note – 5. Error handling"
+    },
+    {
+      "parameters": {
+        "content": "## Unknown sensor\nAlerte `#support` + 404.",
+        "height": 330,
+        "width": 230,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1620,
+        -118
+      ],
+      "id": "b6fe5ebe-70cc-42b8-a5ce-24ede4a5bd14",
+      "name": "Note – Unknown sensor"
+    },
+    {
+      "parameters": {
+        "content": "## 6. Webhook responses\nUne seule réponse par exécution.",
+        "height": 1594,
+        "width": 230,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3172,
+        -838
+      ],
+      "id": "b946606e-9659-49e7-af40-1d91885b261b",
+      "name": "Note – 6. Webhook responses"
+    },
+    {
+      "parameters": {
+        "content": "## 7. Observability\nUne ligne par exécution dans la Data Table : `log_status`, `log_escalation`, `log_ticket_id`.",
+        "height": 330,
+        "width": 454,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3748,
+        -278
+      ],
+      "id": "549ad395-ad41-4f5d-ab7a-25202949564c",
+      "name": "Note – 7. Observability"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ERROR_MAP = {\n  'Authorization failed' : 401,\n  'not found' : 404,\n  'rate limit' : 429,\n  'too many requests' : 429,\n};\n\nconst rawError = String($json.error ?? '').toLowerCase();\n\nconst match = Object.entries(ERROR_MAP)\n  .find(([motCle]) => rawError.includes(motCle.toLowerCase()));\n\nreturn {\n  json: {\n    tmp_error_http: match?.[1] ?? 'Erreur inconnue',\n    tmp_error : $json.error,\n    tmp_workflow_name : $workflow.name,\n    tmp_error_date : $now.toFormat(\"dd/MM/yyyy 'à' HH:mm\"),\n    tmp_device_email : $('Map output fields').first().json.out_device_email || 'non renseigné'\n  },\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2368,
+        -208
+      ],
+      "id": "f346bf10-ef0b-466b-aacd-a0951992c195",
+      "name": "Prepare HubSpot error alert"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/tickets/{{ $json.objectId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"properties\": {\n    \"device_email\": \"{{ $('Map output fields').first().json.out_device_email }}\",\n    \"duplicate_count\": 1\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2176,
+        -432
+      ],
+      "id": "634d984e-f704-4692-a644-21d83174211e",
+      "name": "Set ticket properties",
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "HubSpot account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        -448
+      ],
+      "id": "3c1e9be8-06e7-480d-acca-e549a6590d6b",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Gemini account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"out_category\": {\n      \"type\": \"string\",\n      \"enum\": [\"panne_materiel\", \"question_technique\", \"alerte_climatique\", \"facturation\"]\n    },\n    \"out_escalation_level\": {\n      \"type\": \"string\",\n      \"enum\": [\"L1\", \"L2\", \"L3\"]\n    },\n    \"out_draft_reply\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\"out_category\", \"out_escalation_level\", \"out_draft_reply\"]\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1088,
+        -416
+      ],
+      "id": "95831dc1-6e59-4f81-ac3b-ea05f1df1470",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alerte-incident-technique",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -912,
+        208
+      ],
+      "id": "646e43ae-1f70-453f-b5e6-439a13e11362",
+      "name": "Receive sensor alert"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Les données du webhook arrivent dans \"body\", les autres sources au premier niveau\nconst data = $json.body ?? $json;\n\n// --- Priorité : traduction de la sévérité, quelle que soit la source ---\nconst PRIORITY_MAP = {\n  critical: 'high',\n  high: 'high',\n  warning: 'medium',\n  medium: 'medium',\n  low: 'low',\n};\n\nconst rawSeverity = String(\n  data.severity ?? data.risk_level ?? data.alerta_gel ?? ''\n).toLowerCase().trim();\n\nconst priority = PRIORITY_MAP[rawSeverity] ?? 'low';\n\n// --- Source : le webhook vient du monitoring IoT ---\nconst source = $json.body ? 'monitoring_iot' : (data.source ?? 'inconnue');\n// mail sans accent\nconst cleanEmail = (str) => str?.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\n\n// --- Sortie normalisée ---\nreturn {\n  json: {\n    in_source: source,\n    in_subject: data.subject || data.title || data.alert_name || source,\n    in_message: data.message ?? data.description ?? data.obs_text ?? data.notes ?? data.log ?? '',\n    in_priority: priority,\n    in_device_email: cleanEmail(data.reporter) ?? cleanEmail(data.sender_device) ??  cleanEmail($json.body?.device_email) ?? null,\n    in_created_at: data.triggered_at ?? new Date().toISOString(),\n  },\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -640,
+        208
+      ],
+      "id": "4512c79f-4e51-4919-9d90-0f4b6f80bad3",
+      "name": "Normalize alert"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e2ca9f2e-b08d-4392-9cb1-5edf70472373",
+              "name": "out_source",
+              "value": "={{ $json.in_source ?? ''}}",
+              "type": "string"
+            },
+            {
+              "id": "2c293afc-81d1-443f-a235-8dd146a1fada",
+              "name": "out_subject",
+              "value": "={{ $json.in_subject ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "68521d5d-36c7-44f7-836d-4426e73fbda0",
+              "name": "out_message",
+              "value": "={{ $json.in_message }}",
+              "type": "string"
+            },
+            {
+              "id": "57925e81-3cac-41e3-bae9-9dcc0ce27034",
+              "name": "out_device_email",
+              "value": "={{ $json.in_device_email ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "92e128d8-6658-4218-9f69-e38d19213bef",
+              "name": "out_priority",
+              "value": "={{ $json.in_priority }}",
+              "type": "string"
+            },
+            {
+              "id": "859d11d3-f7c2-4a7d-b5ce-bb9ab86b2ef9",
+              "name": "out_created_at",
+              "value": "={{ $json.in_created_at }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -416,
+        208
+      ],
+      "id": "1af39a23-bda5-43bf-8bd4-d0bb288ab10d",
+      "name": "Map output fields"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "4e3ba2fd-0f75-4c1c-ba7f-b1b1080e7b28",
+              "leftValue": "={{ $json.out_device_email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -112,
+        496
+      ],
+      "id": "7bb7f420-f977-464c-8aa9-b1f427e0c533",
+      "name": "Check email presence",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"message\": \"Alerte reçue sans email. Veuillez renseigner le champ device_email.\"\n}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3232,
+        576
+      ],
+      "id": "a08136d7-7991-4cb0-af53-15cf279f9f56",
+      "name": "Respond 400 missing email"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "operation": "search",
+        "returnAll": true,
+        "filterGroupsUi": {
+          "filterGroupsValues": [
+            {
+              "filtersUi": {
+                "filterValues": [
+                  {
+                    "propertyName": "=email",
+                    "value": "={{ $json.out_device_email }}"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "properties": [
+            "firstname",
+            "lastname",
+            "email",
+            "company",
+            "subscription_type",
+            "crop_type",
+            "sensor_registration_date"
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.3,
+      "position": [
+        32,
+        -144
+      ],
+      "id": "a84aab77-3d6d-46a9-9786-8e6bf544b116",
+      "name": "Search HubSpot contact",
+      "alwaysOutputData": true,
+      "executeOnce": false,
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "HubSpot account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "89ad3d9f-098a-4db2-8707-874484b4c11d",
+              "leftValue": "={{ $json }}",
+              "rightValue": "",
+              "operator": {
+                "type": "object",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        208,
+        -320
+      ],
+      "id": "7b1f9af7-a78f-4e98-bfb1-53d1f70d2f3b",
+      "name": "Check contact found"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "edc7d679-5e76-4aba-89f2-e81cff3bf908",
+              "name": "out_farm_owner",
+              "value": "={{ (($json.properties?.firstname ?? '') + ' ' + ($json.properties?.lastname ?? '')).trim() || null }}",
+              "type": "string"
+            },
+            {
+              "id": "2dcf723c-471c-4018-a1ed-7938d136c103",
+              "name": "out_farm_created_at",
+              "value": "={{ $json?.createdAt ?? null }}",
+              "type": "string"
+            },
+            {
+              "id": "ed85d3b9-fe74-4dff-89b8-db19b401fa1d",
+              "name": "out_farm_registered_since",
+              "value": "={{ $json.properties?.sensor_registration_date ?? null }}",
+              "type": "string"
+            },
+            {
+              "id": "5505f413-d6ae-4dd6-b1cb-636d88ba3e5e",
+              "name": "out_farm_subscription_type",
+              "value": "={{ $json.properties?.subscription_type ?? null }}",
+              "type": "string"
+            },
+            {
+              "id": "f4937b78-55d2-442b-bc8e-247232b1476f",
+              "name": "out_farm_crop_type",
+              "value": "={{ $json.properties?.crop_type ?? null }}",
+              "type": "string"
+            },
+            {
+              "id": "4de4c084-e28d-4677-850c-a347a9abf1d2",
+              "name": "out_farm_name",
+              "value": "={{ $json.properties?.company ?? null }}",
+              "type": "string"
+            },
+            {
+              "id": "ddd41af8-4c2e-4cb7-a677-5e8110abccbc",
+              "name": "out_device_email",
+              "value": "={{ $('Map output fields').item.json.out_device_email }}",
+              "type": "string"
+            },
+            {
+              "id": "afa0f1f9-51e5-4055-aeb3-446de7999a52",
+              "name": "out_source",
+              "value": "={{ $('Map output fields').item.json.out_source }}",
+              "type": "string"
+            },
+            {
+              "id": "27792a4c-7990-4e15-b01e-986e5c64dbb8",
+              "name": "out_subject",
+              "value": "={{ $('Map output fields').item.json.out_subject }}",
+              "type": "string"
+            },
+            {
+              "id": "d0d5da91-e75d-46fe-a059-9ff2e3e60524",
+              "name": "out_message",
+              "value": "={{ $('Map output fields').item.json.out_message }}",
+              "type": "string"
+            },
+            {
+              "id": "ee044fd1-74fc-49b3-8f18-4c400dd284c9",
+              "name": "out_priority",
+              "value": "={{ $('Map output fields').item.json.out_priority }}",
+              "type": "string"
+            },
+            {
+              "id": "fbe937c8-b86d-49b4-8000-471828ba4f66",
+              "name": "out_created_at",
+              "value": "={{ $('Map output fields').item.json.out_created_at }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        464,
+        64
+      ],
+      "id": "e65a6267-5ca1-471f-8d1c-e67dea6e182b",
+      "name": "Prepare unknown sensor alert"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4871ff08-3241-4af0-b6f3-13e975e1bc11",
+              "name": "out_source",
+              "value": "={{ $('Map output fields').item.json.out_source }}",
+              "type": "string"
+            },
+            {
+              "id": "f3787b2d-5928-4eab-9e29-51484e44646b",
+              "name": "out_subject",
+              "value": "={{ $('Map output fields').item.json.out_subject }}",
+              "type": "string"
+            },
+            {
+              "id": "2f4d965e-fa18-41c8-8dc5-66f37f089050",
+              "name": "out_message",
+              "value": "={{ $('Map output fields').item.json.out_message }}",
+              "type": "string"
+            },
+            {
+              "id": "4c41148e-580c-4522-adcc-08b1c22a342b",
+              "name": "out_device_email",
+              "value": "={{ $('Map output fields').item.json.out_device_email }}",
+              "type": "string"
+            },
+            {
+              "id": "ac356be2-51f7-41f6-9708-d1674dc34ab6",
+              "name": "out_priority",
+              "value": "={{ $('Map output fields').item.json.out_priority }}",
+              "type": "string"
+            },
+            {
+              "id": "fac5f316-eb74-40b0-9cb5-8819b051fd26",
+              "name": "out_created_at",
+              "value": "={{ $('Map output fields').item.json.out_created_at }}",
+              "type": "string"
+            },
+            {
+              "id": "7fa24109-21fa-4a43-b25e-932eabb26633",
+              "name": "out_farm_owner",
+              "value": "={{ (($json.properties?.firstname ?? '') + ' ' + ($json.properties?.lastname ?? '')).trim() || null }}",
+              "type": "string"
+            },
+            {
+              "id": "ee04da25-1dd7-439f-95c8-f14ef4ef322d",
+              "name": "out_farm_name",
+              "value": "={{ $('Search HubSpot contact').item.json.properties.company }}",
+              "type": "string"
+            },
+            {
+              "id": "adfe3f16-fc8d-4fd4-98fa-da5d67c23f7a",
+              "name": "out_farm_crop_type",
+              "value": "={{ $('Search HubSpot contact').item.json.properties.crop_type }}",
+              "type": "string"
+            },
+            {
+              "id": "1e81c5b2-5909-4a34-872e-d3d8fc274cc1",
+              "name": "out_farm_subscription_type",
+              "value": "={{ $('Search HubSpot contact').item.json.properties.subscription_type }}",
+              "type": "string"
+            },
+            {
+              "id": "62b53119-2db7-488e-b2bf-3e351618a9c0",
+              "name": "out_farm_registered_since",
+              "value": "={{ $('Search HubSpot contact').item.json.properties.sensor_registration_date }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        -336
+      ],
+      "id": "69632ab6-6462-46ec-928d-92b6547fb9f9",
+      "name": "Build AI context"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.hubapi.com/crm/v3/objects/tickets/search",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n\"filterGroups\": [{\n    \"filters\": [\n      { \"propertyName\": \"device_email\", \"operator\": \"EQ\", \"value\": \"{{ $('Map output fields').first().json.out_device_email }}\" },\n      { \"propertyName\": \"subject\", \"operator\": \"CONTAINS_TOKEN\", \"value\": \"{{ $('Map output fields').first().json.out_subject }}\" },\n      { \"propertyName\": \"hs_pipeline_stage\", \"operator\": \"NEQ\", \"value\": \"4\" }\n    ]\n  }],\n  \"properties\": [\"subject\", \"duplicate_count\", \"device_email\"]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        -336
+      ],
+      "id": "176a5f1b-0615-4e64-8ef4-75d4c3f345cc",
+      "name": "Search existing ticket",
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "HubSpot account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Voici les données du relevé agricole entrant à analyser :\n- Exploitant : {{ $('Build AI context').first().json.out_farm_owner ?? '' }}\n- Nom de l'exploitation : {{ $('Build AI context').first().json.out_farm_name || 'Non renseignée' }}\n- Type de culture : {{ $('Build AI context').first().json.out_farm_crop_type || 'Non renseigné' }}\n- Source : {{ $('Build AI context').first().json.out_source }}\n- Sujet de l'alerte : {{ $('Build AI context').first().json.out_subject }}\n- Message du capteur : {{ $('Build AI context').first().json.out_message }}\n- Priorité détectée : {{ $('Build AI context').first().json.out_priority }}\n\nAnalyse cet incident et fournis la catégorie, le niveau d'escalade et le projet de réponse.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "Tu es un assistant de qualification d'incidents pour AgroTech, une entreprise qui fournit des capteurs connectés (sol, météo, humidité) aux exploitations agricoles.\n\nPour chaque relevé reçu, tu dois qualifier l'incident et rédiger une recommandation. Chaque relevé est indépendant : ne fais aucune supposition à partir de relevés précédents.\n\n## Catégories (out_category)\nChoisis exactement une valeur parmi :\n- \"panne_materiel\" : capteur défaillant, batterie faible, perte de connexion, données aberrantes ou absentes\n- \"question_technique\" : demande d'information, paramétrage, interprétation d'une mesure\n- \"alerte_climatique\" : gel, sécheresse, excès d'humidité, épisode météo à risque pour les cultures\n- \"facturation\" : abonnement, paiement, facture\n\n## Niveaux d'escalade (out_escalation_level)\n- \"L1\" : support standard, pas d'impact immédiat sur les cultures\n- \"L2\" : technicien agronome, impact possible sur les cultures ou matériel à vérifier\n- \"L3\" : intervention d'urgence terrain\n\nRègles obligatoires :\n- Un risque de gel ou une panne générale (plusieurs capteurs, exploitation sans surveillance) donne toujours \"L3\".\n- Une priorité \"high\" combinée à une alerte climatique ou une panne matérielle donne au minimum \"L2\".\n- Une question de facturation ne dépasse jamais \"L1\".\n\n## Réponse (out_draft_reply)\nRédige un projet de réponse en français, professionnel et concis (3 à 5 phrases) :\n- Commence par « Bonjour » suivi du nom du responsable de l'exploitation s'il est fourni, sinon « Bonjour, ».\n- Résume le problème détecté et donne une recommandation concrète adaptée à la culture si elle est connue.\n- Pour un niveau L3, indique qu'une intervention est déclenchée en priorité.\n- N'invente aucune information absente du relevé (pas de date, de chiffre ou de nom inventé).\n\n## Format de sortie\nRéponds uniquement avec un objet JSON valide, sans texte autour, sans balises de code :\n{\n  \"out_category\": \"...\",\n  \"out_escalation_level\": \"...\",\n  \"out_draft_reply\": \"...\"\n}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        880,
+        -624
+      ],
+      "id": "d59ace12-d4fd-4f9d-a29f-6302a636a27c",
+      "name": "Qualify incident with AI Agent",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const CATEGORIES = ['panne_materiel', 'question_technique', 'alerte_climatique', 'facturation'];\nconst LEVELS = ['L1', 'L2', 'L3'];\n\nconst output = $input.first().json.output;\nconst ctx = $('Build AI context').first().json;\n\nconst out_category = CATEGORIES.includes(output?.out_category) ? output.out_category : 'unknown';\nlet out_escalation_level = LEVELS.includes(output?.out_escalation_level) ? output.out_escalation_level : 'L1';\nconst out_draft_reply = output?.out_draft_reply ?? null;\n\nconst texte = `${ctx.out_subject ?? ''} ${ctx.out_message ?? ''}`.toLowerCase();\n\nif (texte.includes('gel') || texte.includes('panne générale')) {\n  out_escalation_level = 'L3';\n}\n\nreturn {\n  json: {\n    ...ctx,\n    out_category,\n    out_escalation_level,\n    out_draft_reply\n    }\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        -640
+      ],
+      "id": "34eb7606-a999-4004-a470-24cdd63a29e3",
+      "name": "Validate AI output"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "97bf1886-b662-432c-9234-ba6eefe959cc",
+              "leftValue": "={{ $('Search existing ticket').first().json.results.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1440,
+        -640
+      ],
+      "id": "e1223d26-4e68-4a92-b596-d52117567c31",
+      "name": "Check ticket exists",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/tickets/{{ $('Search existing ticket').first().json.results[0].id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"properties\": {\n    \"duplicate_count\": {{ Number($('Search existing ticket').first().json.results[0].properties.duplicate_count ?? 1) + 1 }}\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2144,
+        -672
+      ],
+      "id": "a8f2d25d-76a7-48c0-81ee-fbe384bb5b34",
+      "name": "Increment duplicate count",
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "HubSpot account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"message\": \"Un ticket existait déjà pour ce motif, il a été mis à jour avec succès.\"\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3232,
+        -688
+      ],
+      "id": "262f3e21-b9d3-483f-ab3e-049b115cdeb0",
+      "name": "Respond 200 ticket updated"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "ticket",
+        "pipelineId": "0",
+        "stageId": "1",
+        "ticketName": "={{ $('Map output fields').first().json.out_subject }} - Priorité: {{ $('Map output fields').first().json.out_priority }}",
+        "additionalFields": {
+          "associatedContactIds": "={{ [$('Search HubSpot contact').first().json.id] }}",
+          "createDate": "={{ $('Map output fields').first().json.out_created_at }}",
+          "description": "={{ $('Validate AI output').first().json.out_message }}\n\nCatégorie : {{ $('Validate AI output').first().json.out_category }}\nNiveau : {{ $('Validate AI output').first().json.out_escalation_level }}\nExploitation : {{ $('Validate AI output').first().json.out_farm_name ?? 'non renseignée' }}\nAbonnement : {{ $('Validate AI output').first().json.out_farm_subscription_type ?? '-' }}\nCulture : {{ $('Validate AI output').first().json.out_farm_crop_type ?? '-' }}\n\nProjet de réponse :\n{{ $('Validate AI output').first().json.out_draft_reply ?? 'Aucune proposition (mode dégradé)' }}",
+          "ticketOwnerId": "YOUR_HUBSPOT_OWNER_ID"
+        }
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.3,
+      "position": [
+        1680,
+        -384
+      ],
+      "id": "b36b3ba1-e8fa-4038-98c8-497e73369f6f",
+      "name": "Create ticket",
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "HubSpot account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"message\": \"Ticket créé avec succès.\"\n}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3232,
+        -448
+      ],
+      "id": "5ec6cb74-ee25-442f-9f4d-8b5636a0e176",
+      "name": "Respond 201 ticket created"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_ALERTS_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "=Une erreur a été détectée dans le workflow : {{ $json.tmp_workflow_name }}\nDate : {{ $json.tmp_error_date }}\nCapteur / exploitant : {{ $json.tmp_device_email }}\nErreur HTTP : {{ $json.tmp_error_http }}\nMessage : {{ $json.tmp_error }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2608,
+        -208
+      ],
+      "id": "fb4c98be-8cfb-478c-88ae-88b8e2ea9b3f",
+      "name": "Alert Slack HubSpot error",
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Slack account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"message\": {{ JSON.stringify($('Prepare HubSpot error alert').item.json.tmp_error ?? null) }},\n  \"code\": {{ JSON.stringify($('Prepare HubSpot error alert').item.json.tmp_error_http ?? null) }}\n}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3232,
+        -96
+      ],
+      "id": "a245f3b7-552e-40fb-9ba0-f7bc81920d2d",
+      "name": "Respond 502 HubSpot error"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n    tmp_error : $input.first().json?.error,\n  },\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2944,
+        112
+      ],
+      "id": "0609d294-eeee-4cd0-8913-859824875542",
+      "name": "Prepare Slack error response"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"message\": {{ JSON.stringify( $json?.tmp_error ?? null) }}\n}  ",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3232,
+        112
+      ],
+      "id": "c741258f-c5e6-4968-b79a-d928d16d182a",
+      "name": "Respond 500 Slack error"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Un nœud a-t-il tourné pendant cette exécution ?\nconst ran = (name) => $(name).isExecuted;\n// Lire la sortie d'un nœud seulement s'il a tourné (sinon objet vide)\nconst data = (name) => (ran(name) ? $(name).first().json : {});\n\nconst ai = data('Validate AI output');\nconst aiDegraded = ran('Validate AI output') && ai.out_category === 'unknown';\n\nlet status = 'unknown';\nlet ticketId = null;\n\nif (ran('Respond 201 ticket created')) {\n  status = 'ok';\n  ticketId = data('Create ticket').objectId ?? null;\n} else if (ran('Respond 200 ticket updated')) {\n  status = 'duplicate';\n  ticketId = data('Search existing ticket').results?.[0]?.id ?? null;\n} else if (ran('Respond 400 missing email')) {\n  status = 'missing_email';\n} else if (ran('Respond 404 unknown sensor')) {\n  status = 'unknown_sensor';\n} else if (ran('Respond 502 HubSpot error')) {\n  status = 'hubspot_unavailable';\n} else if (ran('Respond 500 Slack error')) {\n  // Slack a échoué : on précise si c'était en alertant une panne HubSpot\n  status = ran('Prepare HubSpot error alert')\n    ? 'hubspot_unavailable_slack_down'\n    : 'slack_unavailable';\n}\n\n// L'IA n'a pas répondu correctement : le ticket existe mais sans qualification\nif (aiDegraded && (status === 'ok' || status === 'duplicate')) {\n  status += '_ai_degraded';\n}\n\nreturn [{\n  json: {\n    log_ticket_id: ticketId ? String(ticketId) : null,\n    log_source: data('Map output fields').out_source ?? null,\n    log_status: status,\n    log_escalation: ai.out_escalation_level ?? null,\n    log_executed_at: $now.toISO(),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3808,
+        -128
+      ],
+      "id": "6d884bb1-af09-4c8f-9688-3c1d2ec99be0",
+      "name": "Build log entry"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "YOUR_DATA_TABLE_ID",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {
+            "log_executed_at": "={{ $now.toISO() }}",
+            "log_escalation": "=",
+            "log_ticket_id": "={{ $json.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "log_source",
+              "displayName": "log_source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "log_status",
+              "displayName": "log_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "log_escalation",
+              "displayName": "log_escalation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "log_executed_at",
+              "displayName": "log_executed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "log_ticket_id",
+              "displayName": "log_ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        4032,
+        -128
+      ],
+      "id": "feac7a35-c480-405d-b3b8-60f13f0398e4",
+      "name": "Log execution",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"message\" : \"Contact non trouvé. Un message a été envoyé au support, qui se chargera de vous recontacter.\"\n}",
+        "options": {
+          "responseCode": 404
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3232,
+        384
+      ],
+      "id": "e771135a-0b5d-4838-8ccd-2faf07fbf21f",
+      "name": "Respond 404 unknown sensor"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "ticket",
+        "operation": "update",
+        "ticketId": {
+          "__rl": true,
+          "value": "={{ $('Search existing ticket').first().json.results[0].id }}",
+          "mode": "id"
+        },
+        "updateFields": {
+          "description": "={{ $('Validate AI output').first().json.out_message }}\n\nCatégorie : {{ $('Validate AI output').first().json.out_category }}\nNiveau : {{ $('Validate AI output').first().json.out_escalation_level }}\nExploitation : {{ $('Validate AI output').first().json.out_farm_name ?? 'non renseignée' }}\nAbonnement : {{ $('Validate AI output').first().json.out_farm_subscription_type ?? '-' }}\nCulture : {{ $('Validate AI output').first().json.out_farm_crop_type ?? '-' }}\n\nProjet de réponse :\n{{ $('Validate AI output').first().json.out_draft_reply ?? 'Aucune proposition (mode dégradé)' }}",
+          "ticketName": "={{ $('Map output fields').first().json.out_subject }} - Priorité: {{ $('Map output fields').first().json.out_priority }}",
+          "ticketOwnerId": "YOUR_HUBSPOT_OWNER_ID"
+        }
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.3,
+      "position": [
+        1664,
+        -656
+      ],
+      "id": "8fdebe2b-2cbc-4f37-862a-a8ffc6bfe8cd",
+      "name": "Update ticket",
+      "executeOnce": true,
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "HubSpot account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SUPPORT_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "=Le {{ $json.out_created_at.toDateTime().toFormat(\"dd/MM/yyyy 'à' HH:mm\") }}, le capteur « {{ $json.out_subject }} » a tenté de créer un ticket, mais il n'est pas enregistré dans HubSpot.\nEmail : {{ $json.out_device_email || 'non renseigné' }}\nPriorité : {{ $json.out_priority }}\nDescription : {{ $json.out_message }}\nSource : {{ $json.out_source }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1680,
+        32
+      ],
+      "id": "0c92356a-a39f-4645-b379-0ee53468ae1d",
+      "name": "Alert Slack unknown sensor",
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Slack account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "content": "# 📋 Handover – AgroTech Sensor alerts to HubSpot tickets\n\n**Rôle** : transforme chaque alerte capteur en ticket HubSpot qualifié (normalisation, enrichissement, dédoublonnage, IA, log).\n\n**Déclencheur** : webhook `POST /webhook/alerte-incident-technique` (monitoring IoT). Aucun déclenchement manuel.\n\n**Services** : HubSpot (contacts + tickets) · Gemini (qualification IA) · Slack (`#support`, `#alerts`) · Data Table n8n (journal).\n\n## Statuts du journal (`log_status`)\n- **201 ok** / **200 duplicate** → rien à faire\n- **\\*_ai_degraded** → IA en panne, qualifier le ticket à la main\n- **400 missing_email** → vérifier le capteur\n- **404 unknown_sensor** → créer le contact dans HubSpot\n- **502 hubspot_unavailable** → vérifier HubSpot et le token\n- **500 slack_unavailable** → vérifier le credential Slack\n\n## En cas de problème\n1. Data Table → filtrer sur l'heure, lire `log_status`\n2. Executions n8n → voir le nœud en erreur\n3. Slack → `#alerts` / `#support`\n4. Aucune exécution ? Vérifier que le workflow est **actif** et l'URL de **production**\n\nRègle : « gel » ou « panne générale » donne toujours **L3**.\n\n## 🎨 Légende des couleurs\n\n- 🟨 **Jaune** : documentation, handover\n- 🟦 **Bleu** : zones du flux principal (Intake, Enrichment, Deduplication)\n- 🟪 **Violet** : partie IA (agent, validation)\n- 🟩 **Vert** : chemin de succès (création ou mise à jour du ticket)\n- 🟥 **Rouge** : gestion d'erreurs et alertes uniquement\n- ⬜ **Gris** : observabilité, logs, notes techniques, TODO",
+        "height": 688,
+        "width": 1024
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -1216,
+        -928
+      ],
+      "typeVersion": 1,
+      "id": "907da03f-c037-4690-a507-3cbcc45d349d",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Prepare HubSpot error alert": {
+      "main": [
+        [
+          {
+            "node": "Alert Slack HubSpot error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set ticket properties": {
+      "main": [
+        [
+          {
+            "node": "Respond 201 ticket created",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare HubSpot error alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Qualify incident with AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Qualify incident with AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive sensor alert": {
+      "main": [
+        [
+          {
+            "node": "Normalize alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize alert": {
+      "main": [
+        [
+          {
+            "node": "Map output fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map output fields": {
+      "main": [
+        [
+          {
+            "node": "Check email presence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check email presence": {
+      "main": [
+        [
+          {
+            "node": "Search HubSpot contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 missing email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Search HubSpot contact": {
+      "main": [
+        [
+          {
+            "node": "Check contact found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare HubSpot error alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check contact found": {
+      "main": [
+        [
+          {
+            "node": "Build AI context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare unknown sensor alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare unknown sensor alert": {
+      "main": [
+        [
+          {
+            "node": "Alert Slack unknown sensor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI context": {
+      "main": [
+        [
+          {
+            "node": "Search existing ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search existing ticket": {
+      "main": [
+        [
+          {
+            "node": "Qualify incident with AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare HubSpot error alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualify incident with AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Validate AI output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validate AI output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate AI output": {
+      "main": [
+        [
+          {
+            "node": "Check ticket exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check ticket exists": {
+      "main": [
+        [
+          {
+            "node": "Update ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Increment duplicate count": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 ticket updated",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare HubSpot error alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create ticket": {
+      "main": [
+        [
+          {
+            "node": "Set ticket properties",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare HubSpot error alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Slack HubSpot error": {
+      "main": [
+        [
+          {
+            "node": "Respond 502 HubSpot error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Slack error response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Slack error response": {
+      "main": [
+        [
+          {
+            "node": "Respond 500 Slack error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 200 ticket updated": {
+      "main": [
+        [
+          {
+            "node": "Build log entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 201 ticket created": {
+      "main": [
+        [
+          {
+            "node": "Build log entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 502 HubSpot error": {
+      "main": [
+        [
+          {
+            "node": "Build log entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 500 Slack error": {
+      "main": [
+        [
+          {
+            "node": "Build log entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 400 missing email": {
+      "main": [
+        [
+          {
+            "node": "Build log entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build log entry": {
+      "main": [
+        [
+          {
+            "node": "Log execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log execution": {
+      "main": [
+        []
+      ]
+    },
+    "Respond 404 unknown sensor": {
+      "main": [
+        [
+          {
+            "node": "Build log entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update ticket": {
+      "main": [
+        [
+          {
+            "node": "Increment duplicate count",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare HubSpot error alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Slack unknown sensor": {
+      "main": [
+        [
+          {
+            "node": "Respond 404 unknown sensor",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Slack error response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Europe/Paris",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}
